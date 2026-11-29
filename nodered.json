@@ -1,0 +1,278 @@
+[
+    {
+        "id": "b363c03f1531c2a8",
+        "type": "tab",
+        "label": "Flow 1",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "d4ac73f71e0ab54a",
+        "type": "mqtt-broker",
+        "name": "Vagas",
+        "broker": "test.mosquitto.org",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "873d7114fd38540a",
+        "type": "ui-base",
+        "name": "My Dashboard",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "74eefec136f1e52a",
+        "type": "ui-theme",
+        "name": "Default Theme",
+        "colors": {
+            "surface": "#fcfcfd",
+            "primary": "#0d74ce",
+            "bgPage": "#f9f9fb",
+            "groupBg": "#ffffff",
+            "groupOutline": "#d9d9e0"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "4px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "4aac6c407f29da7c",
+        "type": "ui-page",
+        "name": "Page 1",
+        "ui": "873d7114fd38540a",
+        "path": "/estacionamento",
+        "icon": "car",
+        "layout": "grid",
+        "theme": "74eefec136f1e52a",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "3"
+            },
+            {
+                "name": "Tablet",
+                "px": "576",
+                "cols": "6"
+            },
+            {
+                "name": "Small Desktop",
+                "px": "768",
+                "cols": "9"
+            },
+            {
+                "name": "Desktop",
+                "px": "1024",
+                "cols": "12"
+            }
+        ],
+        "tabs": [],
+        "order": 1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "0f8ada671201accf",
+        "type": "ui-group",
+        "name": "Interface - estacionamento",
+        "page": "4aac6c407f29da7c",
+        "width": 6,
+        "height": 1,
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default",
+        "keepLoaded": false,
+        "tab": ""
+    },
+    {
+        "id": "3cc2ddd2d1c4c379",
+        "type": "mqtt-broker",
+        "name": "Reservas",
+        "broker": "test.mosquitto.org",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "54548f2a9201c3da",
+        "type": "mqtt in",
+        "z": "b363c03f1531c2a8",
+        "name": "vaga-topic",
+        "topic": "imd0904/4ec35993eff4332bd8d67944760213d/vagas/+/estado",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "d4ac73f71e0ab54a",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 80,
+        "y": 140,
+        "wires": [
+            [
+                "96d8648d8366f000"
+            ]
+        ]
+    },
+    {
+        "id": "96d8648d8366f000",
+        "type": "function",
+        "z": "b363c03f1531c2a8",
+        "name": "VagasEstado",
+        "func": "const id = parseInt(msg.topic.split(\"/\").slice(-2)[0]);\nconst vagas = flow.get(\"vagas\") || {};\n\nvagas[id] = {\n  id,\n  reservada: vagas[id]?.reservada ?? false,\n  ocupada: msg.payload.ocupada === 1\n};\n\nflow.set(\"vagas\", vagas);\nmsg.payload = Object.values(vagas).sort((a, b) => a.id - b.id);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 140,
+        "wires": [
+            [
+                "ba4c3918e10a611b"
+            ]
+        ]
+    },
+    {
+        "id": "ba4c3918e10a611b",
+        "type": "ui-template",
+        "z": "b363c03f1531c2a8",
+        "group": "0f8ada671201accf",
+        "page": "",
+        "ui": "",
+        "name": "Estacionamento ",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n  <div class=\"grade\">\n    <div v-for=\"v in lista\" :key=\"v.id\" class=\"vaga\" :class=\"classe(v)\">\n      <h3>Vaga {{ v.id }}</h3>\n      <p>{{ texto(v) }}</p>\n      <button :disabled=\"v.ocupada && !v.reservada\"\n              @click=\"send({ payload: { id: v.id, reservada: !v.reservada } })\">\n        {{ v.reservada ? 'Cancelar reserva' : 'Reservar' }}\n      </button>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  computed: {\n    lista() { return (this.msg && this.msg.payload) || [] }\n  },\n  methods: {\n    classe(v) { return v.ocupada ? 'ocupada' : v.reservada ? 'reservada' : 'livre' },\n    texto(v)  { return v.ocupada ? 'Ocupada' : v.reservada ? 'Reservada' : 'Livre' }\n  }\n}\n</script>\n\n<style>\n.grade { display: flex; gap: 12px; flex-wrap: wrap; }\n.vaga { padding: 16px; border-radius: 8px; color: #fff; min-width: 140px; text-align: center; }\n.vaga.livre { background: #2e7d32; }\n.vaga.reservada { background: #f9a825; }\n.vaga.ocupada { background: #c62828; }\n</style>",
+        "noerr": 0,
+        "storeOutMessages": true,
+        "passthru": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 440,
+        "y": 140,
+        "wires": [
+            [
+                "958cda10f2abd52e"
+            ]
+        ]
+    },
+    {
+        "id": "d85ba59f10b62961",
+        "type": "mqtt out",
+        "z": "b363c03f1531c2a8",
+        "name": "Reservas",
+        "topic": "",
+        "qos": "1",
+        "retain": "true",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3cc2ddd2d1c4c379",
+        "x": 360,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "958cda10f2abd52e",
+        "type": "function",
+        "z": "b363c03f1531c2a8",
+        "name": "Reservar",
+        "func": "const { id, reservada } = msg.payload;\n\nconst vagas = flow.get(\"vagas\") || {};\nvagas[id] = { ...(vagas[id] || { id, ocupada: false }), reservada };\nflow.set(\"vagas\", vagas);\n\nconst mqtt = {\n  topic: `imd0904/4ec35993eff4332bd8d67944760213d/vagas/${id}/reserva`,\n  payload: { reservada: reservada ? 1 : 0 }\n};\n\nconst lista = Object.values(vagas).sort((a, b) => a.id - b.id);\n\nreturn [mqtt, { payload: lista }];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 180,
+        "y": 240,
+        "wires": [
+            [
+                "d85ba59f10b62961"
+            ]
+        ]
+    },
+    {
+        "id": "c0ea884474bef288",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "@flowfuse/node-red-dashboard": "1.37.0"
+        }
+    }
+]
