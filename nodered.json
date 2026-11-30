@@ -187,7 +187,7 @@
         "type": "function",
         "z": "b363c03f1531c2a8",
         "name": "VagasEstado",
-        "func": "const id = parseInt(msg.topic.split(\"/\").slice(-2)[0]);\nconst vagas = flow.get(\"vagas\") || {};\n\nvagas[id] = {\n  id,\n  reservada: vagas[id]?.reservada ?? false,\n  ocupada: msg.payload.ocupada === 1\n};\n\nflow.set(\"vagas\", vagas);\nmsg.payload = Object.values(vagas).sort((a, b) => a.id - b.id);\nreturn msg;",
+        "func": "const id = parseInt(msg.topic.split(\"/\").slice(-2)[0]);\nconst vagas = flow.get(\"vagas\") || {};\n\nvagas[id] = {\n  id,\n  reservada: msg.payload.reservada === 1,\n  ocupada: msg.payload.ocupada === 1,\n  nomeReservante: msg.payload.nomeReservante,\n  codigoReserva: msg.payload.codigoReserva\n};\n\nflow.set(\"vagas\", vagas);\nmsg.payload = Object.values(vagas).sort((a, b) => a.id - b.id);\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -214,7 +214,7 @@
         "width": 0,
         "height": 0,
         "head": "",
-        "format": "<template>\n  <div class=\"grade\">\n    <div v-for=\"v in lista\" :key=\"v.id\" class=\"vaga\" :class=\"classe(v)\">\n      <h3>Vaga {{ v.id }}</h3>\n      <p>{{ texto(v) }}</p>\n      <button :disabled=\"v.ocupada && !v.reservada\"\n              @click=\"send({ payload: { id: v.id, reservada: !v.reservada } })\">\n        {{ v.reservada ? 'Cancelar reserva' : 'Reservar' }}\n      </button>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  computed: {\n    lista() { return (this.msg && this.msg.payload) || [] }\n  },\n  methods: {\n    classe(v) { return v.ocupada ? 'ocupada' : v.reservada ? 'reservada' : 'livre' },\n    texto(v)  { return v.ocupada ? 'Ocupada' : v.reservada ? 'Reservada' : 'Livre' }\n  }\n}\n</script>\n\n<style>\n.grade { display: flex; gap: 12px; flex-wrap: wrap; }\n.vaga { padding: 16px; border-radius: 8px; color: #fff; min-width: 140px; text-align: center; }\n.vaga.livre { background: #2e7d32; }\n.vaga.reservada { background: #f9a825; }\n.vaga.ocupada { background: #c62828; }\n</style>",
+        "format": "<template>\n  <div class=\"grade\">\n    <div v-for=\"v in lista\" :key=\"v.id\" class=\"vaga\" :class=\"classe(v)\">\n      <div id=\"dados\">\n        <h3>Vaga {{ v.id }}</h3>\n        <p>{{ texto(v) }}</p>\n        <p v-if=\"v.reservada && v.nome\" class=\"detalhe\">{{ v.nome }} ({{ v.codigo }})</p>\n      </div>\n      <button class=\"btn-vaga\" :disabled=\"v.ocupada && !v.reservada\" @click=\"clicar(v)\">\n        {{ v.reservada ? 'Cancelar reserva' : 'Reservar' }}\n      </button>\n    </div>\n\n    <div v-if=\"modalAberto\" class=\"overlay\" @click.self=\"fecharModal\">\n      <div class=\"modal\">\n        <h3>Reservar vaga {{ vagaId }}</h3>\n        <input v-model.trim=\"nome\" type=\"text\" placeholder=\"Nome do responsável\">\n        <input v-model.trim=\"codigo\" type=\"text\" placeholder=\"Código da reserva\">\n        <div class=\"acoes\">\n          <button class=\"btn-vaga\" :disabled=\"!nome\" @click=\"confirmar\">Confirmar</button>\n          <button class=\"btn-vaga secundario\" @click=\"fecharModal\">Voltar</button>\n        </div>\n      </div>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { modalAberto: false, vagaId: null, nome: '', codigo: '' }\n  },\n  computed: {\n    lista() { return (this.msg && this.msg.payload) || [] }\n  },\n  methods: {\n    classe(v) { return v.ocupada ? 'ocupada' : v.reservada ? 'reservada' : 'livre' },\n    texto(v)  { return v.ocupada ? 'Ocupada' : v.reservada ? 'Reservada' : 'Livre' },\n\n    clicar(v) {\n      if (v.reservada) this.send({ payload: { id: v.id, reservada: false, nomeReservante: v.nomeReservante, codigoReserva: v.codigoReserva } })\n      else this.abrirModal(v.id)\n    },\n    abrirModal(id) {\n      this.vagaId = id\n      this.nome = ''\n      this.codigo = ''\n      this.modalAberto = true\n    },\n    fecharModal() { this.modalAberto = false },\n    confirmar() {\n      this.send({ payload: { id: this.vagaId, reservada: true, nomeReservante: this.nome, codigoReserva: this.codigo } })\n      this.fecharModal()\n    }\n  }\n}\n</script>\n\n<style>\n.grade { display: flex; gap: 12px; flex-wrap: wrap; }\n.vaga {\n  display: flex;\n  align-items: center;\n  gap: 5px; \n  padding: 16px; \n  border-radius: 8px; \n  color: #fff; \n  min-width: 140px; \n  text-align: center; \n}\n.vaga.livre { background: #2e7d32; }\n.vaga.reservada { background: #f9a825; }\n.vaga.ocupada { background: #c62828; }\n.detalhe { font-size: 0.85em; }\n\n.btn-vaga { color: #fff; background: #1565c0; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }\n.btn-vaga:disabled { opacity: 0.5; cursor: not-allowed; }\n.btn-vaga.secundario { background: #757575; }\n\n.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5);\n           display: flex; align-items: center; justify-content: center; z-index: 1000; }\n.modal { background: #fff; color: #000; padding: 20px; border-radius: 10px;\n         display: flex; flex-direction: column; gap: 10px; min-width: 260px; }\n.modal input { padding: 8px; border: 1px solid #aaa; border-radius: 6px; }\n.acoes { display: flex; gap: 8px; justify-content: flex-end; }\n</style>",
         "noerr": 0,
         "storeOutMessages": true,
         "passthru": true,
@@ -252,7 +252,7 @@
         "type": "function",
         "z": "b363c03f1531c2a8",
         "name": "Reservar",
-        "func": "const { id, reservada } = msg.payload;\n\nconst vagas = flow.get(\"vagas\") || {};\nvagas[id] = { ...(vagas[id] || { id, ocupada: false }), reservada };\nflow.set(\"vagas\", vagas);\n\nconst mqtt = {\n  topic: `imd0904/4ec35993eff4332bd8d67944760213d/vagas/${id}/reserva`,\n  payload: { reservada: reservada ? 1 : 0 }\n};\n\nconst lista = Object.values(vagas).sort((a, b) => a.id - b.id);\n\nreturn [mqtt, { payload: lista }];",
+        "func": "const { id, reservada, nomeReservante, codigoReserva } = msg.payload;\nconst atual = (flow.get(\"vagas\") || {})[id] || {};\n\nreturn {\n  topic: `imd0904/4ec35993eff4332bd8d67944760213d/vagas/${id}/reserva`,\n  payload: reservada\n    ? { reservada: 1, nomeReservante, codigoReserva }\n    : { reservada: 0, nomeReservante: atual.nomeReservante ?? \"\", codigoReserva: atual.codigoReserva ?? \"\" }\n};",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -268,7 +268,7 @@
         ]
     },
     {
-        "id": "c0ea884474bef288",
+        "id": "2f74fef6fde02bb2",
         "type": "global-config",
         "env": [],
         "modules": {

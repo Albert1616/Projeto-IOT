@@ -20,14 +20,19 @@
 
 /* ===================== TASKS ===================== */
 #define STACK_VAGA 3072
-#define STACK_MQTT 8192
+#define STACK_MQTT 10240
+#define STACK_LEDS 2048
 
 /* ===================== WIFI ===================== */
 #define CANAL_WIFI 6
 
 /* ===================== LEDS ===================== */
 #define LED_PISCA_MS 400
-#define STACK_LEDS 2048
+
+/* ===================== MQTT BUFFERS ===================== */
+#define TAM_TEXTO 150   // nome e codigo da reserva
+#define MQTT_BUFFER 768 // buffer do PubSubClient
+#define TAM_PAYLOAD 448 // payload publicado em /estado
 
 /* ===================== TOPICOS ===================== */
 const char *PREFIXO_TOPICO = "imd0904/4ec35993eff4332bd8d67944760213d/vagas";
@@ -51,8 +56,12 @@ struct Vaga
   uint8_t pinEcho;
   uint8_t pinLedDisponivel;
   uint8_t pinLedIndisponivel;
+
   bool ocupada;
   bool reservada;
+  char nomeReservante[TAM_TEXTO];
+  char codigoReserva[TAM_TEXTO];
+
   uint8_t confirmacoes;
 };
 
@@ -67,7 +76,7 @@ struct EventoVaga
 Vaga vagas[] = {
     {1, VAGA_001_PIN_TRIG, VAGA_001_PIN_ECHO,
      VAGA_001_LED_DISPONIVEL, VAGA_001_LED_INDISPONIVEL,
-     false, false, 0},
+     false, false, "", "", 0},
 };
 
 constexpr size_t N_VAGAS = sizeof(vagas) / sizeof(vagas[0]);
@@ -79,8 +88,24 @@ void callback(char *topic, byte *payload, unsigned int length);
 float lerDistanciaCm(const Vaga &v);
 void atualizarEstado(Vaga &v, float d);
 void atualizarLeds();
-void publicarVaga(uint8_t id, bool ocupada);
-void enviarEvento(const Vaga &v);
+Vaga *buscarVaga(uint8_t id);
+bool ehDono(const Vaga &v, const char *nome, const char *codigo);
+void publicarVaga(const Vaga &v);
+
+/* ===================== HELPERS ===================== */
+
+Vaga *buscarVaga(uint8_t id)
+{
+  for (auto &v : vagas)
+    if (v.id == id)
+      return &v;
+  return nullptr;
+}
+
+bool ehDono(const Vaga &v, const char *nome, const char *codigo)
+{
+  return strcmp(nome, v.nomeReservante) == 0 && strcmp(codigo, v.codigoReserva) == 0;
+}
 
 /* ===================== MQTT ===================== */
 
@@ -93,30 +118,58 @@ void callback(char *topic, byte *payload, unsigned int length)
   if (sscanf(topic, formato, &id) != 1)
     return;
 
+  /*
+    payload esperado: {
+      "reservada":0|1,
+      "nomeReservante":"string",
+      "codigoReserva":"string"
+    }
+  */
   JsonDocument doc;
   if (deserializeJson(doc, payload, length))
     return;
 
-  for (auto &v : vagas)
+  Vaga *v = buscarVaga(id);
+  if (!v)
+    return;
+
+  const char *nome = doc["nomeReservante"] | "";
+  const char *codigo = doc["codigoReserva"] | "";
+  bool quer = (doc["reservada"] | 0) == 1;
+
+  // vaga ja reservada: so o dono pode alterar ou cancelar
+  if (v->reservada && !ehDono(*v, nome, codigo))
   {
-    if (v.id == id)
-    {
-      v.reservada = (doc["reservada"] == 1);
-      break;
-    }
+    publicarVaga(*v); // devolve o estado real ao Node-RED
+    return;
   }
+
+  v->reservada = quer;
+  strlcpy(v->nomeReservante, quer ? nome : "", sizeof(v->nomeReservante));
+  strlcpy(v->codigoReserva, quer ? codigo : "", sizeof(v->codigoReserva));
+
+  publicarVaga(*v); // confirma de volta
 }
 
-void publicarVaga(uint8_t id, bool ocupada)
+void publicarVaga(const Vaga &v)
 {
   char topico[96];
-  snprintf(topico, sizeof(topico), "%s/%d/estado", PREFIXO_TOPICO, id);
+  snprintf(topico, sizeof(topico), "%s/%d/estado", PREFIXO_TOPICO, v.id);
 
-  char payload[24];
-  int n = snprintf(payload, sizeof(payload), "{\"ocupada\":%d}", ocupada ? 1 : 0);
+  JsonDocument doc;
+  doc["ocupada"] = v.ocupada ? 1 : 0;
+  doc["reservada"] = v.reservada ? 1 : 0;
+  if (v.reservada)
+  {
+    doc["nome"] = v.nomeReservante;
+    doc["codigo"] = v.codigoReserva;
+  }
 
-  client.publish(topico, (const uint8_t *)payload, n, true);
-  Serial.printf("Vaga publica no topico"); // retain
+  char payload[TAM_PAYLOAD];
+  size_t n = serializeJson(doc, payload, sizeof(payload));
+
+  bool ok = client.publish(topico, (const uint8_t *)payload, n, true); // retain
+  Serial.printf("[MQTT] %s -> %s (%s)\n", topico, payload, ok ? "ok" : "FALHOU");
 }
 
 void taskMQTT(void *pvParameters)
@@ -128,6 +181,7 @@ void taskMQTT(void *pvParameters)
   WiFi.begin(ssid, password, CANAL_WIFI);
   Serial.println(F("[WiFi] Conectando..."));
 
+  client.setBufferSize(MQTT_BUFFER);
   client.setServer(mqtt_server, mqtt_port);
   client.setCallback(callback);
 
@@ -160,7 +214,7 @@ void taskMQTT(void *pvParameters)
           client.subscribe(TOPICO_RESERVAS);
           // Publica o estado atual de todas as vagas ao (re)conectar
           for (auto &v : vagas)
-            publicarVaga(v.id, v.ocupada);
+            publicarVaga(v);
         }
         else
         {
@@ -175,7 +229,8 @@ void taskMQTT(void *pvParameters)
 
     if (xQueueReceive(filaEventos, &evento, pdMS_TO_TICKS(20)) == pdTRUE)
     {
-      publicarVaga(evento.id, evento.ocupada);
+      if (Vaga *v = buscarVaga(evento.id))
+        publicarVaga(*v);
     }
   }
 }
