@@ -10,10 +10,10 @@
     {
         "id": "d4ac73f71e0ab54a",
         "type": "mqtt-broker",
-        "name": "Vagas",
+        "name": "Broker",
         "broker": "test.mosquitto.org",
         "port": 1883,
-        "clientid": "",
+        "clientid": "NODERED_4ec35993eff4332bd8d67944760213d",
         "autoConnect": true,
         "usetls": false,
         "protocolVersion": 4,
@@ -119,10 +119,10 @@
         "type": "ui-group",
         "name": "Interface - estacionamento",
         "page": "4aac6c407f29da7c",
-        "width": 6,
+        "width": 12,
         "height": 1,
         "order": 1,
-        "showTitle": true,
+        "showTitle": false,
         "className": "",
         "visible": "true",
         "disabled": "false",
@@ -131,42 +131,11 @@
         "tab": ""
     },
     {
-        "id": "3cc2ddd2d1c4c379",
-        "type": "mqtt-broker",
-        "name": "Reservas",
-        "broker": "test.mosquitto.org",
-        "port": 1883,
-        "clientid": "",
-        "autoConnect": true,
-        "usetls": false,
-        "protocolVersion": 4,
-        "keepalive": 60,
-        "cleansession": true,
-        "autoUnsubscribe": true,
-        "birthTopic": "",
-        "birthQos": "0",
-        "birthRetain": "false",
-        "birthPayload": "",
-        "birthMsg": {},
-        "closeTopic": "",
-        "closeQos": "0",
-        "closeRetain": "false",
-        "closePayload": "",
-        "closeMsg": {},
-        "willTopic": "",
-        "willQos": "0",
-        "willRetain": "false",
-        "willPayload": "",
-        "willMsg": {},
-        "userProps": "",
-        "sessionExpiry": ""
-    },
-    {
         "id": "54548f2a9201c3da",
         "type": "mqtt in",
         "z": "b363c03f1531c2a8",
-        "name": "vaga-topic",
-        "topic": "imd0904/4ec35993eff4332bd8d67944760213d/vagas/+/estado",
+        "name": "sensor",
+        "topic": "imd0904/4ec35993eff4332bd8d67944760213d/vagas/+/sensor",
         "qos": "1",
         "datatype": "auto-detect",
         "broker": "d4ac73f71e0ab54a",
@@ -175,7 +144,7 @@
         "rh": 0,
         "inputs": 0,
         "x": 80,
-        "y": 140,
+        "y": 120,
         "wires": [
             [
                 "96d8648d8366f000"
@@ -186,19 +155,22 @@
         "id": "96d8648d8366f000",
         "type": "function",
         "z": "b363c03f1531c2a8",
-        "name": "VagasEstado",
-        "func": "const id = parseInt(msg.topic.split(\"/\").slice(-2)[0]);\nconst vagas = flow.get(\"vagas\") || {};\n\nvagas[id] = {\n  id,\n  reservada: msg.payload.reservada === 1,\n  ocupada: msg.payload.ocupada === 1,\n  nomeReservante: msg.payload.nomeReservante,\n  codigoReserva: msg.payload.codigoReserva\n};\n\nflow.set(\"vagas\", vagas);\nmsg.payload = Object.values(vagas).sort((a, b) => a.id - b.id);\nreturn msg;",
-        "outputs": 1,
+        "name": "ProcessarSensor",
+        "func": "const PREFIXO = \"imd0904/4ec35993eff4332bd8d67944760213d/vagas\";\nconst id = parseInt(msg.topic.split(\"/\").slice(-2)[0]);\nconst vagas = flow.get(\"vagas\") || {};\n\nif (!vagas[id]) {\n    vagas[id] = { id, ocupada: false, reservada: false, nomeReservante: \"\", codigoReserva: \"\" };\n}\n\nvagas[id].ocupada = msg.payload.ocupada === 1;\nconst v = vagas[id];\n\nlet led;\nif (!v.ocupada && !v.reservada) {\n    led = { r: 0, g: 1, b: 0, pisca: false };\n} else if (v.reservada && !v.ocupada) {\n    led = { r: 1, g: 0, b: 0, pisca: true };\n} else {\n    led = { r: 1, g: 0, b: 0, pisca: false };\n}\n\nflow.set(\"vagas\", vagas);\n\nreturn [\n    { payload: Object.values(vagas).sort((a, b) => a.id - b.id) },\n    { topic: PREFIXO + \"/\" + id + \"/led\", payload: led }\n];",
+        "outputs": 2,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 250,
-        "y": 140,
+        "x": 280,
+        "y": 120,
         "wires": [
             [
                 "ba4c3918e10a611b"
+            ],
+            [
+                "d85ba59f10b62961"
             ]
         ]
     },
@@ -209,20 +181,20 @@
         "group": "0f8ada671201accf",
         "page": "",
         "ui": "",
-        "name": "Estacionamento ",
+        "name": "Estacionamento",
         "order": 1,
         "width": 0,
         "height": 0,
         "head": "",
-        "format": "<template>\n  <div class=\"grade\">\n    <div v-for=\"v in lista\" :key=\"v.id\" class=\"vaga\" :class=\"classe(v)\">\n      <div id=\"dados\">\n        <h3>Vaga {{ v.id }}</h3>\n        <p>{{ texto(v) }}</p>\n        <p v-if=\"v.reservada && v.nome\" class=\"detalhe\">{{ v.nome }} ({{ v.codigo }})</p>\n      </div>\n      <button class=\"btn-vaga\" :disabled=\"v.ocupada && !v.reservada\" @click=\"clicar(v)\">\n        {{ v.reservada ? 'Cancelar reserva' : 'Reservar' }}\n      </button>\n    </div>\n\n    <div v-if=\"modalAberto\" class=\"overlay\" @click.self=\"fecharModal\">\n      <div class=\"modal\">\n        <h3>Reservar vaga {{ vagaId }}</h3>\n        <input v-model.trim=\"nome\" type=\"text\" placeholder=\"Nome do responsável\">\n        <input v-model.trim=\"codigo\" type=\"text\" placeholder=\"Código da reserva\">\n        <div class=\"acoes\">\n          <button class=\"btn-vaga\" :disabled=\"!nome\" @click=\"confirmar\">Confirmar</button>\n          <button class=\"btn-vaga secundario\" @click=\"fecharModal\">Voltar</button>\n        </div>\n      </div>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { modalAberto: false, vagaId: null, nome: '', codigo: '' }\n  },\n  computed: {\n    lista() { return (this.msg && this.msg.payload) || [] }\n  },\n  methods: {\n    classe(v) { return v.ocupada ? 'ocupada' : v.reservada ? 'reservada' : 'livre' },\n    texto(v)  { return v.ocupada ? 'Ocupada' : v.reservada ? 'Reservada' : 'Livre' },\n\n    clicar(v) {\n      if (v.reservada) this.send({ payload: { id: v.id, reservada: false, nomeReservante: v.nomeReservante, codigoReserva: v.codigoReserva } })\n      else this.abrirModal(v.id)\n    },\n    abrirModal(id) {\n      this.vagaId = id\n      this.nome = ''\n      this.codigo = ''\n      this.modalAberto = true\n    },\n    fecharModal() { this.modalAberto = false },\n    confirmar() {\n      this.send({ payload: { id: this.vagaId, reservada: true, nomeReservante: this.nome, codigoReserva: this.codigo } })\n      this.fecharModal()\n    }\n  }\n}\n</script>\n\n<style>\n.grade { display: flex; gap: 12px; flex-wrap: wrap; }\n.vaga {\n  display: flex;\n  align-items: center;\n  gap: 5px; \n  padding: 16px; \n  border-radius: 8px; \n  color: #fff; \n  min-width: 140px; \n  text-align: center; \n}\n.vaga.livre { background: #2e7d32; }\n.vaga.reservada { background: #f9a825; }\n.vaga.ocupada { background: #c62828; }\n.detalhe { font-size: 0.85em; }\n\n.btn-vaga { color: #fff; background: #1565c0; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }\n.btn-vaga:disabled { opacity: 0.5; cursor: not-allowed; }\n.btn-vaga.secundario { background: #757575; }\n\n.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5);\n           display: flex; align-items: center; justify-content: center; z-index: 1000; }\n.modal { background: #fff; color: #000; padding: 20px; border-radius: 10px;\n         display: flex; flex-direction: column; gap: 10px; min-width: 260px; }\n.modal input { padding: 8px; border: 1px solid #aaa; border-radius: 6px; }\n.acoes { display: flex; gap: 8px; justify-content: flex-end; }\n</style>",
+        "format": "<template>\n  <div class=\"pk\">\n    <div class=\"pk-header\">\n      <h2>🅿️ Estacionamento IoT</h2>\n      <div class=\"pk-legenda\">\n        <span><i class=\"pk-dot pk-verde\"></i>Livre</span>\n        <span><i class=\"pk-dot pk-amarelo\"></i>Reservada</span>\n        <span><i class=\"pk-dot pk-vermelho\"></i>Ocupada</span>\n      </div>\n    </div>\n\n    <div class=\"pk-asfalto\">\n      <div class=\"pk-entrada\">ENTRADA ▸</div>\n\n      <div class=\"pk-fileira pk-topo\">\n        <div class=\"pk-vaga pk-real\" :class=\"clsVaga\" @click=\"clicar\">\n          <span class=\"pk-num\">01</span>\n          <span class=\"pk-carro\" v-if=\"ocupada\">🚗</span>\n          <span class=\"pk-sensor\">📡</span>\n        </div>\n        <div class=\"pk-vaga pk-fig pk-fig-ocu\"><span class=\"pk-num\">02</span><span class=\"pk-carro\">🚙</span></div>\n        <div class=\"pk-vaga pk-fig pk-fig-liv\"><span class=\"pk-num\">03</span></div>\n        <div class=\"pk-vaga pk-fig pk-fig-ocu\"><span class=\"pk-num\">04</span><span class=\"pk-carro\">🚗</span></div>\n      </div>\n\n      <div class=\"pk-pista\">\n        <div class=\"pk-tracejado\"></div>\n        <div class=\"pk-setas\">▸ ▸ ▸ ▸ ▸</div>\n      </div>\n\n      <div class=\"pk-fileira pk-baixo\">\n        <div class=\"pk-vaga pk-fig pk-fig-liv\"><span class=\"pk-num\">05</span></div>\n        <div class=\"pk-vaga pk-fig pk-fig-ocu\"><span class=\"pk-num\">06</span><span class=\"pk-carro\">🚕</span></div>\n        <div class=\"pk-vaga pk-fig pk-fig-ocu\"><span class=\"pk-num\">07</span><span class=\"pk-carro\">🚗</span></div>\n        <div class=\"pk-vaga pk-fig pk-fig-liv\"><span class=\"pk-num\">08</span></div>\n      </div>\n\n      <div class=\"pk-saida\">▸ SAÍDA</div>\n    </div>\n\n    <div class=\"pk-painel\" v-if=\"vaga\">\n      <div class=\"pk-painel-bar\" :class=\"clsVaga\"></div>\n      <div class=\"pk-painel-corpo\">\n        <div class=\"pk-painel-topo\">\n          <span>📡 Vaga 01 — Monitorada</span>\n          <span class=\"pk-tag\" :class=\"clsVaga\">{{ statusTxt }}</span>\n        </div>\n        <p class=\"pk-reservante\" v-if=\"vaga.reservada && vaga.nomeReservante\">\n          {{ vaga.nomeReservante }} · {{ vaga.codigoReserva }}\n        </p>\n        <button class=\"pk-btn\" :class=\"{ 'pk-btn-cancel': vaga.reservada }\"\n                :disabled=\"vaga.ocupada && !vaga.reservada\" @click=\"clicar\">\n          {{ vaga.reservada ? '✕ Cancelar reserva' : '📋 Reservar vaga' }}\n        </button>\n      </div>\n    </div>\n\n    <div v-if=\"modal\" class=\"pk-overlay\" @click.self=\"fechar\">\n      <div class=\"pk-modal\">\n        <h3>Reservar Vaga 01</h3>\n        <input v-model.trim=\"nome\" placeholder=\"Nome do responsável\" />\n        <input v-model.trim=\"codigo\" placeholder=\"Código da reserva\" />\n        <div class=\"pk-modal-btns\">\n          <button class=\"pk-btn\" :disabled=\"!nome\" @click=\"confirmar\">Confirmar</button>\n          <button class=\"pk-btn pk-btn-sec\" @click=\"fechar\">Cancelar</button>\n        </div>\n      </div>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() { return { modal: false, nome: '', codigo: '' } },\n  computed: {\n    vaga() {\n      const l = (this.msg && this.msg.payload) || [];\n      return l.find(v => v.id === 1) || null;\n    },\n    ocupada() { return this.vaga && this.vaga.ocupada },\n    clsVaga() {\n      if (!this.vaga) return 'pk-off';\n      if (this.vaga.ocupada) return 'pk-ocu';\n      if (this.vaga.reservada) return 'pk-res';\n      return 'pk-liv';\n    },\n    statusTxt() {\n      if (!this.vaga) return 'Sem dados';\n      if (this.vaga.ocupada) return 'Ocupada';\n      if (this.vaga.reservada) return 'Reservada';\n      return 'Livre';\n    }\n  },\n  methods: {\n    clicar() {\n      if (!this.vaga) return;\n      if (this.vaga.reservada)\n        this.send({ payload: { id: 1, reservada: false, nomeReservante: this.vaga.nomeReservante, codigoReserva: this.vaga.codigoReserva } });\n      else if (!this.vaga.ocupada) { this.modal = true; this.nome = ''; this.codigo = ''; }\n    },\n    fechar() { this.modal = false },\n    confirmar() {\n      this.send({ payload: { id: 1, reservada: true, nomeReservante: this.nome, codigoReserva: this.codigo } });\n      this.fechar();\n    }\n  }\n}\n</script>\n\n<style>\n.pk { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 480px; margin: 0 auto; }\n\n.pk-header { text-align: center; margin-bottom: 14px; }\n.pk-header h2 { margin: 0 0 6px; font-size: 1.25em; color: #1a1a2e; }\n.pk-legenda { display: flex; gap: 14px; justify-content: center; font-size: 0.78em; color: #555; }\n.pk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }\n.pk-verde { background: #2e7d32; }\n.pk-amarelo { background: #f9a825; }\n.pk-vermelho { background: #c62828; }\n\n/* Asphalt */\n.pk-asfalto { background: #4a4a4a; border-radius: 12px; padding: 10px 14px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.3); position: relative; }\n\n.pk-entrada, .pk-saida { text-align: center; font-size: .6em; color: rgba(255,255,255,.35); letter-spacing: 3px; font-weight: 700; padding: 4px 0; }\n\n/* Rows */\n.pk-fileira { display: flex; gap: 6px; justify-content: center; }\n\n/* Spots */\n.pk-vaga {\n  width: 72px; height: 92px; position: relative;\n  display: flex; flex-direction: column; align-items: center; justify-content: center;\n  transition: all .3s;\n}\n.pk-topo .pk-vaga { border-top: 3px solid rgba(255,255,255,.55); border-left: 2px solid rgba(255,255,255,.55); border-right: 2px solid rgba(255,255,255,.55); }\n.pk-baixo .pk-vaga { border-bottom: 3px solid rgba(255,255,255,.55); border-left: 2px solid rgba(255,255,255,.55); border-right: 2px solid rgba(255,255,255,.55); }\n\n.pk-num { position: absolute; font-size: .6em; color: rgba(255,255,255,.4); font-weight: 700; }\n.pk-topo .pk-num { top: 4px; }\n.pk-baixo .pk-num { bottom: 4px; }\n\n.pk-carro { font-size: 1.7em; }\n.pk-baixo .pk-carro { transform: rotate(180deg); }\n\n/* Monitored spot */\n.pk-real { cursor: pointer; border-style: solid; }\n.pk-real:hover { transform: scale(1.06); z-index: 2; }\n.pk-real.pk-liv { background: rgba(46,125,50,.25); border-color: rgba(46,125,50,.7); }\n.pk-real.pk-res { background: rgba(249,168,37,.25); border-color: rgba(249,168,37,.8); animation: pk-pulse 1.6s infinite; }\n.pk-real.pk-ocu { background: rgba(198,40,40,.25); border-color: rgba(198,40,40,.7); }\n.pk-real.pk-off { background: rgba(255,255,255,.08); }\n\n.pk-sensor { position: absolute; bottom: 2px; right: 3px; font-size: .55em; }\n\n/* Figurative */\n.pk-fig { opacity: .6; }\n.pk-fig-ocu { background: rgba(60,60,60,.5); }\n.pk-fig-liv { background: rgba(255,255,255,.04); }\n\n/* Road */\n.pk-pista { height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 2px 0; }\n.pk-tracejado { width: 85%; height: 2px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 14px, transparent 14px 28px); }\n.pk-setas { color: rgba(255,255,255,.18); font-size: .85em; letter-spacing: 10px; margin-top: 2px; }\n\n/* Info panel */\n.pk-painel { margin-top: 14px; border-radius: 10px; overflow: hidden; display: flex; border: 1px solid #e0e0e0; box-shadow: 0 2px 8px rgba(0,0,0,.07); }\n.pk-painel-bar { width: 6px; flex-shrink: 0; }\n.pk-painel-bar.pk-liv { background: #2e7d32; }\n.pk-painel-bar.pk-res { background: #f9a825; }\n.pk-painel-bar.pk-ocu { background: #c62828; }\n.pk-painel-bar.pk-off { background: #999; }\n.pk-painel-corpo { flex: 1; padding: 12px 14px; background: #fff; }\n.pk-painel-topo { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .9em; margin-bottom: 6px; }\n.pk-tag { padding: 2px 10px; border-radius: 10px; font-size: .75em; color: #fff; }\n.pk-tag.pk-liv { background: #2e7d32; }\n.pk-tag.pk-res { background: #f9a825; color: #333; }\n.pk-tag.pk-ocu { background: #c62828; }\n.pk-tag.pk-off { background: #999; }\n.pk-reservante { margin: 0 0 8px; font-size: .82em; color: #666; }\n\n/* Buttons */\n.pk-btn { width: 100%; padding: 10px; border: 0; border-radius: 8px; background: #1565c0; color: #fff; font-size: .88em; font-weight: 600; cursor: pointer; transition: background .2s; }\n.pk-btn:hover { background: #0d47a1; }\n.pk-btn:disabled { opacity: .4; cursor: not-allowed; }\n.pk-btn-cancel { background: #e65100; }\n.pk-btn-cancel:hover { background: #bf360c; }\n.pk-btn-sec { background: #757575; }\n.pk-btn-sec:hover { background: #616161; }\n\n/* Modal */\n.pk-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }\n.pk-modal { background: #fff; padding: 22px; border-radius: 12px; min-width: 280px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.2); }\n.pk-modal h3 { margin: 0; font-size: 1.1em; }\n.pk-modal input { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: .9em; }\n.pk-modal-btns { display: flex; gap: 8px; }\n.pk-modal-btns .pk-btn { flex: 1; }\n\n@keyframes pk-pulse {\n  0%,100% { box-shadow: 0 0 0 0 rgba(249,168,37,.4); }\n  50% { box-shadow: 0 0 14px 4px rgba(249,168,37,.35); }\n}\n</style>",
         "noerr": 0,
         "storeOutMessages": true,
-        "passthru": true,
+        "passthru": false,
         "resendOnRefresh": true,
         "templateScope": "local",
         "className": "",
-        "x": 440,
-        "y": 140,
+        "x": 500,
+        "y": 120,
         "wires": [
             [
                 "958cda10f2abd52e"
@@ -230,10 +202,33 @@
         ]
     },
     {
+        "id": "958cda10f2abd52e",
+        "type": "function",
+        "z": "b363c03f1531c2a8",
+        "name": "Reservar",
+        "func": "const PREFIXO = \"imd0904/4ec35993eff4332bd8d67944760213d/vagas\";\nconst { id, reservada, nomeReservante, codigoReserva } = msg.payload;\nconst vagas = flow.get(\"vagas\") || {};\nconst v = vagas[id];\n\nif (!v) return [null, null];\n\nv.reservada = reservada;\nv.nomeReservante = reservada ? nomeReservante : \"\";\nv.codigoReserva = reservada ? codigoReserva : \"\";\n\nlet led;\nif (!v.ocupada && !v.reservada) {\n    led = { r: 0, g: 1, b: 0, pisca: false };\n} else if (v.reservada && !v.ocupada) {\n    led = { r: 1, g: 0, b: 0, pisca: true };\n} else {\n    led = { r: 1, g: 0, b: 0, pisca: false };\n}\n\nflow.set(\"vagas\", vagas);\n\nreturn [\n    { payload: Object.values(vagas).sort((a, b) => a.id - b.id) },\n    { topic: PREFIXO + \"/\" + id + \"/led\", payload: led }\n];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 280,
+        "y": 220,
+        "wires": [
+            [
+                "ba4c3918e10a611b"
+            ],
+            [
+                "d85ba59f10b62961"
+            ]
+        ]
+    },
+    {
         "id": "d85ba59f10b62961",
         "type": "mqtt out",
         "z": "b363c03f1531c2a8",
-        "name": "Reservas",
+        "name": "LED",
         "topic": "",
         "qos": "1",
         "retain": "true",
@@ -242,30 +237,10 @@
         "userProps": "",
         "correl": "",
         "expiry": "",
-        "broker": "3cc2ddd2d1c4c379",
-        "x": 360,
-        "y": 240,
+        "broker": "d4ac73f71e0ab54a",
+        "x": 490,
+        "y": 220,
         "wires": []
-    },
-    {
-        "id": "958cda10f2abd52e",
-        "type": "function",
-        "z": "b363c03f1531c2a8",
-        "name": "Reservar",
-        "func": "const { id, reservada, nomeReservante, codigoReserva } = msg.payload;\nconst atual = (flow.get(\"vagas\") || {})[id] || {};\n\nreturn {\n  topic: `imd0904/4ec35993eff4332bd8d67944760213d/vagas/${id}/reserva`,\n  payload: reservada\n    ? { reservada: 1, nomeReservante, codigoReserva }\n    : { reservada: 0, nomeReservante: atual.nomeReservante ?? \"\", codigoReserva: atual.codigoReserva ?? \"\" }\n};",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 180,
-        "y": 240,
-        "wires": [
-            [
-                "d85ba59f10b62961"
-            ]
-        ]
     },
     {
         "id": "2f74fef6fde02bb2",

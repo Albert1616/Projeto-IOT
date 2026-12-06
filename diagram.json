@@ -29,7 +29,9 @@
             "id": "rgb1",
             "top": 30,
             "left": 200,
-            "attrs": {}
+            "attrs": {
+                "common": "cathode"
+            }
         },
         {
             "type": "wokwi-resistor",

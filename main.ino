@@ -30,14 +30,12 @@
 /* ===================== LEDS ===================== */
 #define LED_PISCA_MS 400
 
-/* ===================== MQTT BUFFERS ===================== */
-#define TAM_TEXTO 150   // nome e codigo da reserva
-#define MQTT_BUFFER 768 // buffer do PubSubClient
-#define TAM_PAYLOAD 448 // payload publicado em /estado
+/* ===================== MQTT ===================== */
+#define MQTT_BUFFER 512
 
 /* ===================== TOPICOS ===================== */
 const char *PREFIXO_TOPICO = "imd0904/4ec35993eff4332bd8d67944760213d/vagas";
-const char *TOPICO_RESERVAS = "imd0904/4ec35993eff4332bd8d67944760213d/vagas/+/reserva";
+const char *TOPICO_LED = "imd0904/4ec35993eff4332bd8d67944760213d/vagas/+/led";
 
 /* ===================== REDE ===================== */
 const char *ssid = "Wokwi-GUEST";
@@ -53,21 +51,17 @@ PubSubClient client(espClient);
 struct Vaga
 {
   uint8_t id;
-  uint8_t pinTrig;
-  uint8_t pinEcho;
-  uint8_t pinLedR;
-  uint8_t pinLedG;
-  uint8_t pinLedB;
+  uint8_t pinTrig, pinEcho;
+  uint8_t pinLedR, pinLedG, pinLedB;
 
   bool ocupada;
-  bool reservada;
-  char nomeReservante[TAM_TEXTO];
-  char codigoReserva[TAM_TEXTO];
-
   uint8_t confirmacoes;
+
+  // Estado do LED (recebido do Node-RED via MQTT)
+  uint8_t corR, corG, corB;
+  bool pisca;
 };
 
-// Pacote taskVagas -> taskMQTT
 struct EventoVaga
 {
   uint8_t id;
@@ -78,7 +72,8 @@ struct EventoVaga
 Vaga vagas[] = {
     {1, VAGA_001_PIN_TRIG, VAGA_001_PIN_ECHO,
      VAGA_001_LED_R, VAGA_001_LED_G, VAGA_001_LED_B,
-     false, false, "", "", 0},
+     false, 0,
+     0, 1, 0, false},
 };
 
 constexpr size_t N_VAGAS = sizeof(vagas) / sizeof(vagas[0]);
@@ -91,8 +86,7 @@ float lerDistanciaCm(const Vaga &v);
 void atualizarEstado(Vaga &v, float d);
 void atualizarLeds();
 Vaga *buscarVaga(uint8_t id);
-bool ehDono(const Vaga &v, const char *nome, const char *codigo);
-void publicarVaga(const Vaga &v);
+void publicarSensor(const Vaga &v);
 
 /* ===================== HELPERS ===================== */
 
@@ -104,29 +98,17 @@ Vaga *buscarVaga(uint8_t id)
   return nullptr;
 }
 
-bool ehDono(const Vaga &v, const char *nome, const char *codigo)
-{
-  return strcmp(nome, v.nomeReservante) == 0 && strcmp(codigo, v.codigoReserva) == 0;
-}
-
 /* ===================== MQTT ===================== */
 
 void callback(char *topic, byte *payload, unsigned int length)
 {
-  // topico esperado: <prefixo>/<id>/reserva
+  // topico esperado: <prefixo>/<id>/led
   int id;
   char formato[96];
-  snprintf(formato, sizeof(formato), "%s/%%d/reserva", PREFIXO_TOPICO);
+  snprintf(formato, sizeof(formato), "%s/%%d/led", PREFIXO_TOPICO);
   if (sscanf(topic, formato, &id) != 1)
     return;
 
-  /*
-    payload esperado: {
-      "reservada":0|1,
-      "nomeReservante":"string",
-      "codigoReserva":"string"
-    }
-  */
   JsonDocument doc;
   if (deserializeJson(doc, payload, length))
     return;
@@ -135,42 +117,21 @@ void callback(char *topic, byte *payload, unsigned int length)
   if (!v)
     return;
 
-  const char *nome = doc["nomeReservante"] | "";
-  const char *codigo = doc["codigoReserva"] | "";
-  bool quer = (doc["reservada"] | 0) == 1;
-
-  // vaga ja reservada: so o dono pode alterar ou cancelar
-  if (v->reservada && !ehDono(*v, nome, codigo))
-  {
-    publicarVaga(*v); // devolve o estado real ao Node-RED
-    return;
-  }
-
-  v->reservada = quer;
-  strlcpy(v->nomeReservante, quer ? nome : "", sizeof(v->nomeReservante));
-  strlcpy(v->codigoReserva, quer ? codigo : "", sizeof(v->codigoReserva));
-
-  publicarVaga(*v); // confirma de volta
+  v->corR = doc["r"] | 0;
+  v->corG = doc["g"] | 0;
+  v->corB = doc["b"] | 0;
+  v->pisca = doc["pisca"] | false;
 }
 
-void publicarVaga(const Vaga &v)
+void publicarSensor(const Vaga &v)
 {
   char topico[96];
-  snprintf(topico, sizeof(topico), "%s/%d/estado", PREFIXO_TOPICO, v.id);
+  snprintf(topico, sizeof(topico), "%s/%d/sensor", PREFIXO_TOPICO, v.id);
 
-  JsonDocument doc;
-  doc["ocupada"] = v.ocupada ? 1 : 0;
-  doc["reservada"] = v.reservada ? 1 : 0;
-  if (v.reservada)
-  {
-    doc["nome"] = v.nomeReservante;
-    doc["codigo"] = v.codigoReserva;
-  }
+  char payload[32];
+  snprintf(payload, sizeof(payload), "{\"ocupada\":%d}", v.ocupada ? 1 : 0);
 
-  char payload[TAM_PAYLOAD];
-  size_t n = serializeJson(doc, payload, sizeof(payload));
-
-  bool ok = client.publish(topico, (const uint8_t *)payload, n, true); // retain
+  bool ok = client.publish(topico, payload, true);
   Serial.printf("[MQTT] %s -> %s (%s)\n", topico, payload, ok ? "ok" : "FALHOU");
 }
 
@@ -213,10 +174,9 @@ void taskMQTT(void *pvParameters)
         if (client.connect(clientId))
         {
           Serial.println(F("conectado"));
-          client.subscribe(TOPICO_RESERVAS);
-          // Publica o estado atual de todas as vagas ao (re)conectar
+          client.subscribe(TOPICO_LED);
           for (auto &v : vagas)
-            publicarVaga(v);
+            publicarSensor(v);
         }
         else
         {
@@ -232,12 +192,12 @@ void taskMQTT(void *pvParameters)
     if (xQueueReceive(filaEventos, &evento, pdMS_TO_TICKS(20)) == pdTRUE)
     {
       if (Vaga *v = buscarVaga(evento.id))
-        publicarVaga(*v);
+        publicarSensor(*v);
     }
   }
 }
 
-/* ===================== VAGAS ===================== */
+/* ===================== SENSOR ===================== */
 
 float lerDistanciaCm(const Vaga &v)
 {
@@ -246,7 +206,7 @@ float lerDistanciaCm(const Vaga &v)
   digitalWrite(v.pinTrig, HIGH);
   delayMicroseconds(10);
   digitalWrite(v.pinTrig, LOW);
-  long us = pulseIn(v.pinEcho, HIGH, 30000); // timeout 30 ms
+  long us = pulseIn(v.pinEcho, HIGH, 30000);
   return us == 0 ? NAN : us * 0.0343f / 2;
 }
 
@@ -265,42 +225,26 @@ void atualizarEstado(Vaga &v, float d)
     v.ocupada = novo;
     v.confirmacoes = 0;
     EventoVaga e{v.id, v.ocupada};
-    xQueueSend(filaEventos, &e, 0); // taskMQTT é quem publica
+    xQueueSend(filaEventos, &e, 0);
   }
 }
+
+/* ===================== LEDS ===================== */
 
 void atualizarLeds()
 {
-  bool fase = (millis() / LED_PISCA_MS) % 2; // alterna a cada 400 ms
+  bool fase = (millis() / LED_PISCA_MS) % 2;
 
   for (auto &v : vagas)
   {
-    bool disponivel = !v.ocupada && !v.reservada;
-    bool pisca = v.reservada && !v.ocupada;
-
-    if (disponivel)
-    {
-      // Verde – vaga livre
-      digitalWrite(v.pinLedR, LOW);
-      digitalWrite(v.pinLedG, HIGH);
-      digitalWrite(v.pinLedB, LOW);
-    }
-    else if (pisca)
-    {
-      // Vermelho piscando – reservada (não ocupada)
-      digitalWrite(v.pinLedR, fase);
-      digitalWrite(v.pinLedG, LOW);
-      digitalWrite(v.pinLedB, LOW);
-    }
-    else
-    {
-      // Vermelho fixo – ocupada
-      digitalWrite(v.pinLedR, HIGH);
-      digitalWrite(v.pinLedG, LOW);
-      digitalWrite(v.pinLedB, LOW);
-    }
+    bool aceso = v.pisca ? fase : true;
+    digitalWrite(v.pinLedR, (v.corR && aceso) ? HIGH : LOW);
+    digitalWrite(v.pinLedG, (v.corG && aceso) ? HIGH : LOW);
+    digitalWrite(v.pinLedB, (v.corB && aceso) ? HIGH : LOW);
   }
 }
+
+/* ===================== TASKS ===================== */
 
 void taskVagas(void *pvParameters)
 {
@@ -311,7 +255,7 @@ void taskVagas(void *pvParameters)
       float d = lerDistanciaCm(v);
       if (!isnan(d))
         atualizarEstado(v, d);
-      vTaskDelay(pdMS_TO_TICKS(60)); // evita eco cruzado
+      vTaskDelay(pdMS_TO_TICKS(60));
     }
     vTaskDelay(pdMS_TO_TICKS(500));
   }
