@@ -6,8 +6,9 @@
 /* ===================== PINOS ===================== */
 #define VAGA_001_PIN_TRIG 13
 #define VAGA_001_PIN_ECHO 12
-#define VAGA_001_LED_DISPONIVEL 21
-#define VAGA_001_LED_INDISPONIVEL 19
+#define VAGA_001_LED_R 19
+#define VAGA_001_LED_G 21
+#define VAGA_001_LED_B 18
 
 /* ===================== TEMPOS (ms) ===================== */
 #define WIFI_RETRY_MS 10000
@@ -54,8 +55,9 @@ struct Vaga
   uint8_t id;
   uint8_t pinTrig;
   uint8_t pinEcho;
-  uint8_t pinLedDisponivel;
-  uint8_t pinLedIndisponivel;
+  uint8_t pinLedR;
+  uint8_t pinLedG;
+  uint8_t pinLedB;
 
   bool ocupada;
   bool reservada;
@@ -75,7 +77,7 @@ struct EventoVaga
 /* ===================== TABELA DE VAGAS ===================== */
 Vaga vagas[] = {
     {1, VAGA_001_PIN_TRIG, VAGA_001_PIN_ECHO,
-     VAGA_001_LED_DISPONIVEL, VAGA_001_LED_INDISPONIVEL,
+     VAGA_001_LED_R, VAGA_001_LED_G, VAGA_001_LED_B,
      false, false, "", "", 0},
 };
 
@@ -276,8 +278,27 @@ void atualizarLeds()
     bool disponivel = !v.ocupada && !v.reservada;
     bool pisca = v.reservada && !v.ocupada;
 
-    digitalWrite(v.pinLedDisponivel, disponivel ? HIGH : LOW);
-    digitalWrite(v.pinLedIndisponivel, pisca ? fase : !disponivel);
+    if (disponivel)
+    {
+      // Verde – vaga livre
+      digitalWrite(v.pinLedR, LOW);
+      digitalWrite(v.pinLedG, HIGH);
+      digitalWrite(v.pinLedB, LOW);
+    }
+    else if (pisca)
+    {
+      // Vermelho piscando – reservada (não ocupada)
+      digitalWrite(v.pinLedR, fase);
+      digitalWrite(v.pinLedG, LOW);
+      digitalWrite(v.pinLedB, LOW);
+    }
+    else
+    {
+      // Vermelho fixo – ocupada
+      digitalWrite(v.pinLedR, HIGH);
+      digitalWrite(v.pinLedG, LOW);
+      digitalWrite(v.pinLedB, LOW);
+    }
   }
 }
 
@@ -311,8 +332,9 @@ void iniciarVagas()
   {
     pinMode(v.pinTrig, OUTPUT);
     pinMode(v.pinEcho, INPUT);
-    pinMode(v.pinLedDisponivel, OUTPUT);
-    pinMode(v.pinLedIndisponivel, OUTPUT);
+    pinMode(v.pinLedR, OUTPUT);
+    pinMode(v.pinLedG, OUTPUT);
+    pinMode(v.pinLedB, OUTPUT);
   }
 }
 
